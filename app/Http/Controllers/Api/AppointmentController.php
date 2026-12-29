@@ -48,6 +48,7 @@ class AppointmentController extends Controller
             $query->where('patient_id', $patientId);
         } else {
             abort_unless($user->can('appointments.view'), 403);
+            $this->staffScopeService->limitToReadableRecords($query, $user);
         }
 
         return AppointmentResource::collection($query->latest()->paginate(10));
@@ -152,6 +153,7 @@ class AppointmentController extends Controller
             }
         } else {
             abort_unless($user->can('appointments.view'), 403);
+            abort_unless($this->staffScopeService->canReadRecord($user, $appointment), 403);
         }
 
         return new AppointmentResource($appointment->load(['patient.user', 'staff', 'facility', 'departmentRef']));
@@ -167,6 +169,11 @@ class AppointmentController extends Controller
             }
         } else {
             abort_unless($user->can('appointments.update'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $appointment), 403);
+
+            if (array_key_exists('facility_id', $request->validated())) {
+                $this->staffScopeService->enforceFacilityScope($user, $request->validated('facility_id'));
+            }
         }
 
         $appointment->update($request->validated());
@@ -184,6 +191,7 @@ class AppointmentController extends Controller
             }
         } else {
             abort_unless($user->can('appointments.delete'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $appointment), 403);
         }
 
         $appointment->delete();
