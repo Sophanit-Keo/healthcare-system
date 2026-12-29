@@ -7,11 +7,15 @@ use App\Http\Requests\StorePatientFacilityConsentRequest;
 use App\Http\Requests\UpdatePatientFacilityConsentRequest;
 use App\Http\Resources\PatientFacilityConsentResource;
 use App\Models\PatientFacilityConsent;
+use App\Services\StaffScopeService;
 use Illuminate\Http\Request;
 
 class PatientFacilityConsentController extends Controller
 {
-    
+    public function __construct(private readonly StaffScopeService $staffScopeService)
+    {
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -22,6 +26,10 @@ class PatientFacilityConsentController extends Controller
             $query->where('patient_id', $user->patient?->id);
         } else {
             abort_unless($user->can('consents.view'), 403);
+
+            if (! $user->hasRole('admin')) {
+                $query->where('facility_id', $this->staffScopeService->facilityIdOf($user));
+            }
 
             if ($request->filled('patient_id')) {
                 $query->where('patient_id', $request->integer('patient_id'));
@@ -69,6 +77,10 @@ class PatientFacilityConsentController extends Controller
         $user = $request->user();
         if ($user->hasRole('patient') && $patientFacilityConsent->patient_id !== $user->patient?->id) {
             abort(403);
+        }
+        if (! $user->hasRole('patient')) {
+            abort_unless($user->can('consents.view'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $patientFacilityConsent), 403);
         }
 
         return new PatientFacilityConsentResource($patientFacilityConsent);

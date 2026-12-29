@@ -55,15 +55,15 @@
                             <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
                                 <div class="sm:col-span-2">
                                     <label class="block text-sm font-medium text-gray-700">Test name</label>
-                                    <input type="text" name="items[{{ $i }}][test_name]" value="{{ old(\"items.$i.test_name\") }}" class="mt-1 block w-full rounded border-gray-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="CBC, Glucose, ...">
+                                    <input type="text" name="items[{{ $i }}][test_name]" value="{{ old("items.$i.test_name") }}" class="mt-1 block w-full rounded border-gray-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="CBC, Glucose, ...">
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700">Test code (optional)</label>
-                                    <input type="text" name="items[{{ $i }}][test_code]" value="{{ old(\"items.$i.test_code\") }}" class="mt-1 block w-full rounded border-gray-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="CBC">
+                                    <input type="text" name="items[{{ $i }}][test_code]" value="{{ old("items.$i.test_code") }}" class="mt-1 block w-full rounded border-gray-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="CBC">
                                 </div>
                                 <div class="sm:col-span-3">
                                     <label class="block text-sm font-medium text-gray-700">Specimen (optional)</label>
-                                    <input type="text" name="items[{{ $i }}][specimen]" value="{{ old(\"items.$i.specimen\") }}" class="mt-1 block w-full rounded border-gray-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="Blood, Urine, ...">
+                                    <input type="text" name="items[{{ $i }}][specimen]" value="{{ old("items.$i.specimen") }}" class="mt-1 block w-full rounded border-gray-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="Blood, Urine, ...">
                                 </div>
                             </div>
                         @endfor

@@ -29,8 +29,8 @@ class EncounterController extends Controller
     {
         abort_unless($request->user()->can('encounters.view'), 403);
 
-        $encounters = Encounter::query()
-            ->with(['patient.user'])
+        $encounters = $this->staffScopeService
+            ->limitToReadableRecords(Encounter::query()->with('patient.user'), $request->user())
             ->latest()
             ->paginate(10);
 
@@ -45,8 +45,8 @@ class EncounterController extends Controller
         abort_unless($request->user()->can('encounters.create'), 403);
 
         return view('admin.encounters.create', [
-            'patients' => Patient::query()->with('user')->latest()->limit(200)->get(),
-            'appointments' => Appointment::query()->latest()->limit(200)->get(),
+            'patients' => $this->staffScopeService->limitToReadablePatients(Patient::query()->with('user'), $request->user())->latest()->limit(200)->get(),
+            'appointments' => $this->staffScopeService->limitToReadableRecords(Appointment::query(), $request->user())->latest()->limit(200)->get(),
             'facilities' => Facility::query()->orderBy('name')->get(),
             'departments' => Department::query()->orderBy('name')->get(),
         ]);
@@ -93,6 +93,7 @@ class EncounterController extends Controller
     public function show(Request $request, Encounter $encounter): View
     {
         abort_unless($request->user()->can('encounters.view'), 403);
+        abort_unless($this->staffScopeService->canReadRecord($request->user(), $encounter), 403);
 
         return view('admin.encounters.show', [
             'encounter' => $encounter->load(['patient.user', 'vitalSigns', 'labOrders.items']),
@@ -103,10 +104,11 @@ class EncounterController extends Controller
     public function edit(Request $request, Encounter $encounter): View
     {
         abort_unless($request->user()->can('encounters.update'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $encounter), 403);
         return view('admin.encounters.edit', [
             'encounter' => $encounter,
-            'patients' => Patient::with('user')->latest()->limit(200)->get(),
-            'appointments' => Appointment::latest()->limit(200)->get(),
+            'patients' => $this->staffScopeService->limitToReadablePatients(Patient::query()->with('user'), $request->user())->latest()->limit(200)->get(),
+            'appointments' => $this->staffScopeService->limitToReadableRecords(Appointment::query(), $request->user())->latest()->limit(200)->get(),
             'facilities' => Facility::orderBy('name')->get(),
             'departments' => Department::orderBy('name')->get(),
         ]);
@@ -116,6 +118,7 @@ class EncounterController extends Controller
     public function update(Request $request, Encounter $encounter): RedirectResponse
     {
         abort_unless($request->user()->can('encounters.update'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $encounter), 403);
         $data = $this->validatedData($request);
         $this->validateAccess($request, $data);
         $encounter->update($data);
@@ -126,6 +129,7 @@ class EncounterController extends Controller
     public function destroy(Request $request, Encounter $encounter): RedirectResponse
     {
         abort_unless($request->user()->can('encounters.delete'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $encounter), 403);
         $encounter->delete();
         return redirect()->route('admin.encounters.index')->with('status', 'encounter-deleted');
     }

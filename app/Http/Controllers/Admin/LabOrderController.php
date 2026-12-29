@@ -30,8 +30,8 @@ class LabOrderController extends Controller
     {
         abort_unless($request->user()->can('lab_orders.view'), 403);
 
-        $orders = LabOrder::query()
-            ->with(['patient.user', 'items'])
+        $orders = $this->staffScopeService
+            ->limitToReadableRecords(LabOrder::query()->with(['patient.user', 'items']), $request->user())
             ->latest()
             ->paginate(10);
 
@@ -46,8 +46,8 @@ class LabOrderController extends Controller
         abort_unless($request->user()->can('lab_orders.create'), 403);
 
         return view('admin.lab-orders.create', [
-            'patients' => Patient::query()->with('user')->latest()->limit(200)->get(),
-            'encounters' => Encounter::query()->latest()->limit(200)->get(),
+            'patients' => $this->staffScopeService->limitToReadablePatients(Patient::query()->with('user'), $request->user())->latest()->limit(200)->get(),
+            'encounters' => $this->staffScopeService->limitToReadableRecords(Encounter::query(), $request->user())->latest()->limit(200)->get(),
             'facilities' => Facility::query()->orderBy('name')->get(),
         ]);
     }
@@ -109,6 +109,7 @@ class LabOrderController extends Controller
     public function show(Request $request, LabOrder $labOrder): View
     {
         abort_unless($request->user()->can('lab_orders.view'), 403);
+        abort_unless($this->staffScopeService->canReadRecord($request->user(), $labOrder), 403);
 
         return view('admin.lab-orders.show', [
             'order' => $labOrder->load(['patient.user', 'items', 'encounter']),
@@ -119,6 +120,7 @@ class LabOrderController extends Controller
     public function edit(Request $request, LabOrder $labOrder): View
     {
         abort_unless($request->user()->can('lab_orders.update'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $labOrder), 403);
         return view('admin.lab-orders.edit', ['order' => $labOrder->load('items')]);
     }
 
@@ -126,6 +128,7 @@ class LabOrderController extends Controller
     public function update(Request $request, LabOrder $labOrder): RedirectResponse
     {
         abort_unless($request->user()->can('lab_orders.update'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $labOrder), 403);
         $data = $request->validate([
             'status' => ['required', 'in:ordered,in_progress,completed,cancelled'],
             'notes' => ['nullable', 'string'],
@@ -152,6 +155,7 @@ class LabOrderController extends Controller
     public function destroy(Request $request, LabOrder $labOrder): RedirectResponse
     {
         abort_unless($request->user()->can('lab_orders.delete'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $labOrder), 403);
         $labOrder->delete();
         return redirect()->route('admin.lab-orders.index')->with('status', 'lab-order-deleted');
     }

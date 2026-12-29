@@ -8,17 +8,28 @@ use App\Models\Department;
 use App\Models\Facility;
 use App\Models\HealthStaff;
 use App\Models\Patient;
+use App\Services\ConsentService;
+use App\Services\StaffScopeService;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class AppointmentController extends Controller
 {
+    public function __construct(
+        private readonly ConsentService $consentService,
+        private readonly StaffScopeService $staffScopeService,
+    ) {
+    }
+
     public function index(Request $request): View
     {
-        $appointmentsQuery = Appointment::query()
-            ->with(['patient.user', 'facility', 'departmentRef', 'staff']);
+        $appointmentsQuery = $this->staffScopeService->limitToReadableRecords(
+            Appointment::query()->with(['patient.user', 'facility', 'departmentRef', 'staff']),
+            $request->user()
+        );
 
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
@@ -59,7 +70,7 @@ class AppointmentController extends Controller
     public function create(Request $request): View
     {
         return view('admin.appointments.create', [
-            'patients' => Patient::query()->with('user')->latest()->limit(200)->get(),
+            'patients' => $this->staffScopeService->limitToReadablePatients(Patient::query()->with('user'), $request->user())->latest()->limit(200)->get(),
             'doctors' => HealthStaff::query()
                 ->where('role', 'doctor')
                 ->orderBy('first_name')
@@ -85,6 +96,7 @@ class AppointmentController extends Controller
             'reason' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
+        $this->enforceAccess($request, $data);
 
         $payload = [
             ...$data,
@@ -150,17 +162,21 @@ class AppointmentController extends Controller
     
     public function show(Request $request, Appointment $appointment): View
     {
+        abort_unless($this->staffScopeService->canReadRecord($request->user(), $appointment), 403);
+
         return view('admin.appointments.show', [
             'appointment' => $appointment->load(['patient.user', 'facility', 'departmentRef', 'staff', 'encounter']),
         ]);
     }
 
     
-    public function edit(Appointment $appointment): View
+    public function edit(Request $request, Appointment $appointment): View
     {
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $appointment), 403);
+
         return view('admin.appointments.edit', [
             'appointment' => $appointment,
-            'patients' => Patient::with('user')->latest()->limit(200)->get(),
+            'patients' => $this->staffScopeService->limitToReadablePatients(Patient::query()->with('user'), $request->user())->latest()->limit(200)->get(),
             'doctors' => HealthStaff::where('role', 'doctor')->orderBy('first_name')->get(),
             'facilities' => Facility::orderBy('name')->get(),
             'departments' => Department::orderBy('name')->get(),
@@ -170,6 +186,8 @@ class AppointmentController extends Controller
     
     public function update(Request $request, Appointment $appointment): RedirectResponse
     {
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $appointment), 403);
+
         $data = $request->validate([
             'patient_id' => ['required', 'integer', 'exists:patients,id'],
             'facility_id' => ['nullable', 'integer', 'exists:facilities,id'],
@@ -181,6 +199,7 @@ class AppointmentController extends Controller
             'reason' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
+        $this->enforceAccess($request, $data, $appointment);
 
         $patient = Patient::with('user')->findOrFail($data['patient_id']);
         $data['patient_name'] = $patient->user?->name ?? 'Patient #'.$patient->id;
@@ -200,10 +219,35 @@ class AppointmentController extends Controller
     
     public function destroy(Request $request, Appointment $appointment): RedirectResponse
     {
+        abort_unless($this->staffScopeService->isAtOwnFacility($request->user(), $appointment), 403);
+
         $appointment->delete();
 
         return redirect()
             ->route('admin.appointments.index')
             ->with('success', 'Appointment deleted.');
+    }
+
+    /**
+     * Staff book only at their own facility, and only for patients who gave it consent.
+     * An appointment the patient already has there can be updated without a new consent.
+     */
+    private function enforceAccess(Request $request, array $data, ?Appointment $appointment = null): void
+    {
+        if ($request->user()->isAdmin()) {
+            return;
+        }
+
+        $this->staffScopeService->enforceFacilityScope($request->user(), $data['facility_id'] ?? null);
+
+        if ($appointment && (int) $appointment->patient_id === (int) $data['patient_id']) {
+            return;
+        }
+
+        if (! $this->consentService->hasActiveFacilityConsent(Patient::findOrFail($data['patient_id']), (int) $data['facility_id'])) {
+            throw ValidationException::withMessages([
+                'facility_id' => ['Patient consent is not granted for this facility.'],
+            ]);
+        }
     }
 }

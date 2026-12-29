@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -24,6 +25,17 @@ class PatientFacilityConsent extends Model
         'revoked_at' => 'datetime',
         'expires_at' => 'datetime',
     ];
+
+    /**
+     * Consents that are granted and have not expired.
+     */
+    public function scopeActive(Builder $query): void
+    {
+        $query->where('status', 'granted')
+            ->where(function (Builder $q) {
+                $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+            });
+    }
 
     public function patient(): BelongsTo
     {

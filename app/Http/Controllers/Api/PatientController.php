@@ -7,16 +7,20 @@ use App\Models\Patient;
 use App\Http\Requests\StorePatientRequest;
 use App\Http\Requests\UpdatePatientRequest;
 use App\Http\Resources\PatientResource;
+use App\Services\StaffScopeService;
 
 class PatientController extends Controller
 {
-    
+    public function __construct(private readonly StaffScopeService $staffScopeService)
+    {
+    }
+
     public function index()
     {
         abort_unless(request()->user()->can('patients.view'), 403);
 
-        $patients = Patient::query()
-            ->with('user')
+        $patients = $this->staffScopeService
+            ->limitToReadablePatients(Patient::query()->with('user'), request()->user())
             ->latest()
             ->paginate(10);
 
@@ -40,6 +44,7 @@ class PatientController extends Controller
     public function show(Patient $patient)
     {
         abort_unless(request()->user()->can('patients.view'), 403);
+        abort_unless($this->staffScopeService->canReadPatient(request()->user(), $patient), 403);
 
         return new PatientResource($patient->load('user'));
     }
@@ -48,6 +53,7 @@ class PatientController extends Controller
     public function update(UpdatePatientRequest $request, Patient $patient)
     {
         abort_unless($request->user()->can('patients.update'), 403);
+        abort_unless($this->staffScopeService->canChangePatient($request->user(), $patient), 403);
 
         $patient->update($request->validated());
 
@@ -58,6 +64,7 @@ class PatientController extends Controller
     public function destroy(Patient $patient)
     {
         abort_unless(request()->user()->can('patients.delete'), 403);
+        abort_unless($this->staffScopeService->canChangePatient(request()->user(), $patient), 403);
 
         $patient->delete();
         return response()->json(['message' => 'Patient deleted']);

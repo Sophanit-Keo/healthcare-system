@@ -33,6 +33,7 @@ class EncounterController extends Controller
             $query->where('patient_id', $user->patient?->id);
         } else {
             abort_unless($user->can('encounters.view'), 403);
+            $this->staffScopeService->limitToReadableRecords($query, $user);
         }
 
         return EncounterResource::collection($query->latest()->paginate(10));
@@ -44,26 +45,16 @@ class EncounterController extends Controller
         $user = $request->user();
         $data = $request->validated();
 
-        if ($user->hasRole('patient')) {
-            $patientId = $user->patient?->id;
-            if (! $patientId) {
+        abort_unless($user->can('encounters.create'), 403);
+
+        $this->staffScopeService->enforceFacilityScope($user, $data['facility_id'] ?? null);
+
+        if (! empty($data['facility_id'])) {
+            $patient = Patient::findOrFail($data['patient_id']);
+            if (! $this->consentService->hasActiveFacilityConsent($patient, (int) $data['facility_id'])) {
                 throw ValidationException::withMessages([
-                    'patient' => ['Patient profile not found for this account.'],
+                    'facility_id' => ['Patient consent is not granted for this facility.'],
                 ]);
-            }
-            $data['patient_id'] = $patientId;
-        } else {
-            abort_unless($user->can('encounters.create'), 403);
-
-            $this->staffScopeService->enforceFacilityScope($user, $data['facility_id'] ?? null);
-
-            if (! empty($data['facility_id'])) {
-                $patient = Patient::findOrFail($data['patient_id']);
-                if (! $this->consentService->hasActiveFacilityConsent($patient, (int) $data['facility_id'])) {
-                    throw ValidationException::withMessages([
-                        'facility_id' => ['Patient consent is not granted for this facility.'],
-                    ]);
-                }
             }
         }
 
@@ -84,6 +75,7 @@ class EncounterController extends Controller
             }
         } else {
             abort_unless($user->can('encounters.view'), 403);
+            abort_unless($this->staffScopeService->canReadRecord($user, $encounter), 403);
         }
 
         return new EncounterResource($encounter->load(['patient.user', 'vitalSigns']));
@@ -93,12 +85,11 @@ class EncounterController extends Controller
     public function update(UpdateEncounterRequest $request, Encounter $encounter)
     {
         $user = $request->user();
-        if ($user->hasRole('patient')) {
-            if ($encounter->patient_id !== $user->patient?->id) {
-                abort(403);
-            }
-        } else {
-            abort_unless($user->can('encounters.update'), 403);
+        abort_unless($user->can('encounters.update'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($user, $encounter), 403);
+
+        if (array_key_exists('facility_id', $request->validated())) {
+            $this->staffScopeService->enforceFacilityScope($user, $request->validated('facility_id'));
         }
 
         $encounter->update($request->validated());
@@ -110,13 +101,8 @@ class EncounterController extends Controller
     public function destroy(Request $request, Encounter $encounter)
     {
         $user = $request->user();
-        if ($user->hasRole('patient')) {
-            if ($encounter->patient_id !== $user->patient?->id) {
-                abort(403);
-            }
-        } else {
-            abort_unless($user->can('encounters.delete'), 403);
-        }
+        abort_unless($user->can('encounters.delete'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($user, $encounter), 403);
 
         $encounter->delete();
 
