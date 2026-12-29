@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Patient;
 use App\Models\User;
+use App\Services\StaffScopeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -12,9 +13,13 @@ use Spatie\Permission\Models\Role;
 
 class PatientsController extends Controller
 {
+    public function __construct(private readonly StaffScopeService $staffScopeService)
+    {
+    }
+
     public function index(Request $request)
     {
-        $query = Patient::with('user');
+        $query = $this->staffScopeService->limitToReadablePatients(Patient::with('user'), $request->user());
 
         if ($request->search) {
             $search = $request->search;
@@ -44,14 +49,21 @@ class PatientsController extends Controller
         return view('admin.patients.create');
     }
 
-    public function show(Patient $patient)
+    public function show(Request $request, Patient $patient)
     {
+        $user = $request->user();
+        abort_unless($this->staffScopeService->canReadPatient($user, $patient), 403);
+
+        $readable = fn ($query) => $this->staffScopeService->limitToReadableRecords($query->getQuery(), $user);
+
         $patient->load([
             'user',
-            'appointments' => fn ($query) => $query->latest('appointment_date')->limit(10),
-            'encounters' => fn ($query) => $query->latest()->limit(10),
-            'facilityConsents.facility',
-            'labOrders.items',
+            'appointments' => fn ($query) => $readable($query)->latest('appointment_date')->limit(10),
+            'encounters' => fn ($query) => $readable($query)->latest()->limit(10),
+            'facilityConsents' => fn ($query) => $query
+                ->unless($user->isAdmin(), fn ($q) => $q->where('facility_id', $this->staffScopeService->facilityIdOf($user)))
+                ->with('facility'),
+            'labOrders' => fn ($query) => $readable($query)->with('items'),
         ]);
 
         return view('admin.patients.show', compact('patient'));
@@ -102,13 +114,17 @@ class PatientsController extends Controller
         return redirect()->route('admin.patients.index')->with('success', 'Patient created successfully.');
     }
 
-    public function edit(Patient $patient)
+    public function edit(Request $request, Patient $patient)
     {
+        abort_unless($this->staffScopeService->canChangePatient($request->user(), $patient), 403);
+
         return view('admin.patients.edit', compact('patient'));
     }
 
     public function update(Request $request, Patient $patient)
     {
+        abort_unless($this->staffScopeService->canChangePatient($request->user(), $patient), 403);
+
         $data = $request->validate([
             'first_name'              => ['required', 'string', 'max:255'],
             'last_name'               => ['required', 'string', 'max:255'],
@@ -152,8 +168,11 @@ class PatientsController extends Controller
             ->with('success', 'Patient updated successfully.');
     }
 
-    public function destroy(Patient $patient)
+    public function destroy(Request $request, Patient $patient)
     {
+        // This deletes the patient's account and records at every facility, so only an admin may do it.
+        abort_unless($request->user()->isAdmin(), 403);
+
         $patient->loadMissing('user');
 
         if ($patient->user) {

@@ -28,6 +28,15 @@ class User extends Authenticatable
         'role',
         'status',
     ];
+
+    /**
+     * The website accepts the role from the users table or from Spatie, so check both.
+     */
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin' || $this->hasRole('admin');
+    }
+
     public function patients()
     {
         return $this->hasOne(Patient::class, 'user_id');

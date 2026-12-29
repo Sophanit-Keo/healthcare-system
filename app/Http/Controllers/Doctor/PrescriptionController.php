@@ -5,13 +5,17 @@ namespace App\Http\Controllers\Doctor;
 use App\Http\Controllers\Controller;
 use App\Models\Prescription;
 use App\Models\User;
+use App\Services\StaffScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
-use Spatie\Permission\Models\Role;
 
 class PrescriptionController extends Controller
 {
+    public function __construct(private readonly StaffScopeService $staffScopeService)
+    {
+    }
+
     public function index(Request $request): View
     {
         $doctorName = 'Dr. ' . $request->user()->name;
@@ -30,14 +34,8 @@ class PrescriptionController extends Controller
 
     public function create(Request $request): View
     {
-        Role::firstOrCreate(['name' => 'patient']);
-
-        $patients = User::query()
-            ->where(function ($q) {
-                $q->where('role', 'patient')->orWhereHas('roles', function ($rq) {
-                    $rq->where('name', 'patient');
-                });
-            })
+        $patients = $this->staffScopeService
+            ->limitToReadablePatientAccounts(User::query(), $request->user())
             ->orderBy('name')
             ->limit(300)
             ->get();
@@ -61,6 +59,11 @@ class PrescriptionController extends Controller
             'status' => ['nullable', 'in:active,inactive,completed'],
             'notes' => ['nullable', 'string'],
         ]);
+
+        abort_unless(
+            $this->staffScopeService->limitToReadablePatientAccounts(User::query(), $request->user())->whereKey($data['user_id'])->exists(),
+            403
+        );
 
         Prescription::create([
             ...$data,

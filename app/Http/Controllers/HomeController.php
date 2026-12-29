@@ -11,41 +11,45 @@ use App\Models\Patient;
 use App\Models\PatientFacilityConsent;
 use App\Models\HealthStaff;
 use App\Models\Department;
+use App\Services\StaffScopeService;
 
 class HomeController extends Controller
 {
-    public function adminDashboard()
+    public function adminDashboard(Request $request, StaffScopeService $staffScopeService)
     {
+        $user = $request->user();
+        $readable = fn ($query) => $staffScopeService->limitToReadableRecords($query, $user);
+
         $today = now()->toDateString();
-        $monthlyAppointments = collect(range(5, 0))->map(function (int $monthsAgo) {
+        $monthlyAppointments = collect(range(5, 0))->map(function (int $monthsAgo) use ($readable) {
             $date = now()->subMonths($monthsAgo);
             return [
                 'label' => $date->format('M'),
-                'count' => Appointment::query()->whereYear('appointment_date', $date->year)->whereMonth('appointment_date', $date->month)->count(),
+                'count' => $readable(Appointment::query())->whereYear('appointment_date', $date->year)->whereMonth('appointment_date', $date->month)->count(),
             ];
         });
         $departmentAppointments = Department::query()
-            ->withCount(['appointments' => fn ($query) => $query->whereYear('appointment_date', now()->year)->whereMonth('appointment_date', now()->month)])
+            ->withCount(['appointments' => fn ($query) => $readable($query)->whereYear('appointment_date', now()->year)->whereMonth('appointment_date', now()->month)])
             ->orderByDesc('appointments_count')->limit(5)->get();
 
         return view('admin.dashboard', [
-            'patientsCount' => Patient::query()->count(),
-            'appointmentsThisMonth' => Appointment::query()
+            'patientsCount' => $staffScopeService->limitToReadablePatients(Patient::query(), $user)->count(),
+            'appointmentsThisMonth' => $readable(Appointment::query())
                 ->whereYear('appointment_date', now()->year)
                 ->whereMonth('appointment_date', now()->month)
                 ->count(),
-            'encountersThisMonth' => Encounter::query()
+            'encountersThisMonth' => $readable(Encounter::query())
                 ->whereYear('started_at', now()->year)
                 ->whereMonth('started_at', now()->month)
                 ->count(),
             'activeDoctorsCount' => HealthStaff::query()->where('role', 'doctor')->where('status', 'active')->count(),
-            'todayAppointments' => Appointment::query()
+            'todayAppointments' => $readable(Appointment::query())
                 ->with(['patient.user', 'departmentRef', 'staff'])
                 ->whereDate('appointment_date', $today)
                 ->orderBy('appointment_time')
                 ->limit(8)
                 ->get(),
-            'recentLabOrders' => LabOrder::query()->with('patient.user')->latest('ordered_at')->limit(6)->get(),
+            'recentLabOrders' => $readable(LabOrder::query())->with('patient.user')->latest('ordered_at')->limit(6)->get(),
             'monthlyAppointments' => $monthlyAppointments,
             'departmentAppointments' => $departmentAppointments,
         ]);

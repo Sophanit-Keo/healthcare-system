@@ -5,14 +5,19 @@ namespace App\Http\Controllers\Doctor;
 use App\Http\Controllers\Controller;
 use App\Models\Message;
 use App\Models\User;
+use App\Services\StaffScopeService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
-use Spatie\Permission\Models\Role;
 
 class ChatController extends Controller
 {
+    public function __construct(private readonly StaffScopeService $staffScopeService)
+    {
+    }
+
     public function index(): View
     {
         $userId = Auth::id();
@@ -23,14 +28,7 @@ class ChatController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
-        Role::firstOrCreate(['name' => 'patient']);
-
-        $patients = User::query()
-            ->where(function ($q) {
-                $q->where('role', 'patient')->orWhereHas('roles', function ($rq) {
-                    $rq->where('name', 'patient');
-                });
-            })
+        $patients = $this->contactsOf(Auth::user())
             ->orderBy('name')
             ->get();
 
@@ -48,6 +46,8 @@ class ChatController extends Controller
             'body' => ['required', 'string'],
         ]);
 
+        abort_unless($this->contactsOf($request->user())->whereKey($request->receiver_id)->exists(), 403);
+
         Message::create([
             'sender_id' => Auth::id(),
             'receiver_id' => (int) $request->receiver_id,
@@ -60,5 +60,15 @@ class ChatController extends Controller
             ->route('doctor.chat')
             ->with('success', 'Message sent successfully!');
     }
-}
 
+    /**
+     * Patients the doctor may read, and anyone who has already written to the doctor.
+     */
+    private function contactsOf(User $doctor): Builder
+    {
+        return User::query()->where(function (Builder $query) use ($doctor) {
+            $this->staffScopeService->limitToReadablePatientAccounts($query, $doctor)
+                ->orWhereIn('id', Message::query()->where('receiver_id', $doctor->id)->select('sender_id'));
+        });
+    }
+}

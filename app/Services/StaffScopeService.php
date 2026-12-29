@@ -12,11 +12,7 @@ class StaffScopeService
 {
     public function enforceFacilityScope(User $user, ?int $facilityId): void
     {
-        if ($user->hasRole('admin')) {
-            return;
-        }
-
-        if (! $user->hasAnyRole(['doctor', 'nurse', 'receptionist'])) {
+        if ($user->isAdmin()) {
             return;
         }
 
@@ -46,7 +42,7 @@ class StaffScopeService
      */
     public function limitToReadableRecords(Builder $query, User $user): Builder
     {
-        if ($user->hasRole('admin')) {
+        if ($user->isAdmin()) {
             return $query;
         }
 
@@ -67,7 +63,7 @@ class StaffScopeService
      */
     public function limitToReadablePatients(Builder $query, User $user): Builder
     {
-        if ($user->hasRole('admin')) {
+        if ($user->isAdmin()) {
             return $query;
         }
 
@@ -86,6 +82,14 @@ class StaffScopeService
         });
     }
 
+    /**
+     * Limit user accounts to the ones of patients this staff member may read.
+     */
+    public function limitToReadablePatientAccounts(Builder $query, User $user): Builder
+    {
+        return $query->whereHas('patient', fn (Builder $patient) => $this->limitToReadablePatients($patient, $user));
+    }
+
     public function canReadRecord(User $user, Model $record): bool
     {
         return $this->limitToReadableRecords($record->newQuery()->whereKey($record->getKey()), $user)->exists();
@@ -97,7 +101,7 @@ class StaffScopeService
      */
     public function isAtOwnFacility(User $user, Model $record): bool
     {
-        if ($user->hasRole('admin')) {
+        if ($user->isAdmin()) {
             return true;
         }
 
@@ -116,7 +120,7 @@ class StaffScopeService
      */
     public function canChangePatient(User $user, Patient $patient): bool
     {
-        if ($user->hasRole('admin')) {
+        if ($user->isAdmin()) {
             return true;
         }
 

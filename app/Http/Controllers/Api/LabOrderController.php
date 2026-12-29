@@ -51,26 +51,16 @@ class LabOrderController extends Controller
         $user = $request->user();
         $data = $request->validated();
 
-        if ($user->hasRole('patient')) {
-            $patientId = $user->patient?->id;
-            if (! $patientId) {
+        abort_unless($user->can('lab_orders.create'), 403);
+
+        $this->staffScopeService->enforceFacilityScope($user, $data['facility_id'] ?? null);
+
+        if (! empty($data['facility_id'])) {
+            $patient = Patient::findOrFail($data['patient_id']);
+            if (! $this->consentService->hasActiveFacilityConsent($patient, (int) $data['facility_id'])) {
                 throw ValidationException::withMessages([
-                    'patient' => ['Patient profile not found for this account.'],
+                    'facility_id' => ['Patient consent is not granted for this facility.'],
                 ]);
-            }
-            $data['patient_id'] = $patientId;
-        } else {
-            abort_unless($user->can('lab_orders.create'), 403);
-
-            $this->staffScopeService->enforceFacilityScope($user, $data['facility_id'] ?? null);
-
-            if (! empty($data['facility_id'])) {
-                $patient = Patient::findOrFail($data['patient_id']);
-                if (! $this->consentService->hasActiveFacilityConsent($patient, (int) $data['facility_id'])) {
-                    throw ValidationException::withMessages([
-                        'facility_id' => ['Patient consent is not granted for this facility.'],
-                    ]);
-                }
             }
         }
 
@@ -120,14 +110,8 @@ class LabOrderController extends Controller
     public function update(UpdateLabOrderRequest $request, LabOrder $labOrder)
     {
         $user = $request->user();
-        if ($user->hasRole('patient')) {
-            if ($labOrder->patient_id !== $user->patient?->id) {
-                abort(403);
-            }
-        } else {
-            abort_unless($user->can('lab_orders.update'), 403);
-            abort_unless($this->staffScopeService->isAtOwnFacility($user, $labOrder), 403);
-        }
+        abort_unless($user->can('lab_orders.update'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($user, $labOrder), 403);
 
         $data = $request->validated();
         $items = $data['items'] ?? [];
@@ -151,14 +135,8 @@ class LabOrderController extends Controller
     public function destroy(Request $request, LabOrder $labOrder)
     {
         $user = $request->user();
-        if ($user->hasRole('patient')) {
-            if ($labOrder->patient_id !== $user->patient?->id) {
-                abort(403);
-            }
-        } else {
-            abort_unless($user->can('lab_orders.delete'), 403);
-            abort_unless($this->staffScopeService->isAtOwnFacility($user, $labOrder), 403);
-        }
+        abort_unless($user->can('lab_orders.delete'), 403);
+        abort_unless($this->staffScopeService->isAtOwnFacility($user, $labOrder), 403);
 
         $labOrder->delete();
 
