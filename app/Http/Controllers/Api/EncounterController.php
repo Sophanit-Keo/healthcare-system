@@ -33,6 +33,7 @@ class EncounterController extends Controller
             $query->where('patient_id', $user->patient?->id);
         } else {
             abort_unless($user->can('encounters.view'), 403);
+            $this->staffScopeService->limitToReadableRecords($query, $user);
         }
 
         return EncounterResource::collection($query->latest()->paginate(10));
@@ -84,6 +85,7 @@ class EncounterController extends Controller
             }
         } else {
             abort_unless($user->can('encounters.view'), 403);
+            abort_unless($this->staffScopeService->canReadRecord($user, $encounter), 403);
         }
 
         return new EncounterResource($encounter->load(['patient.user', 'vitalSigns']));
@@ -99,6 +101,11 @@ class EncounterController extends Controller
             }
         } else {
             abort_unless($user->can('encounters.update'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $encounter), 403);
+
+            if (array_key_exists('facility_id', $request->validated())) {
+                $this->staffScopeService->enforceFacilityScope($user, $request->validated('facility_id'));
+            }
         }
 
         $encounter->update($request->validated());
@@ -116,6 +123,7 @@ class EncounterController extends Controller
             }
         } else {
             abort_unless($user->can('encounters.delete'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $encounter), 403);
         }
 
         $encounter->delete();

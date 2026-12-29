@@ -19,7 +19,7 @@ use App\Http\Controllers\Doctor\PrescriptionController as DoctorPrescriptionCont
 use App\Http\Controllers\Doctor\ChatController as DoctorChatController;
 
 Route::get('/', function () {
-    return view('user.home');
+    return view('User.home');
 })->name('home');
 
 Route::get('/dashboard', [HomeController::class, 'redirect'])

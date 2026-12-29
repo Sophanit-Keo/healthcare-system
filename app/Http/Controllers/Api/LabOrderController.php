@@ -35,6 +35,7 @@ class LabOrderController extends Controller
             $query->where('patient_id', $user->patient?->id);
         } else {
             abort_unless($user->can('lab_orders.view'), 403);
+            $this->staffScopeService->limitToReadableRecords($query, $user);
 
             if ($request->filled('patient_id')) {
                 $query->where('patient_id', $request->integer('patient_id'));
@@ -109,6 +110,7 @@ class LabOrderController extends Controller
             }
         } else {
             abort_unless($user->can('lab_orders.view'), 403);
+            abort_unless($this->staffScopeService->canReadRecord($user, $labOrder), 403);
         }
 
         return new LabOrderResource($labOrder->load('items'));
@@ -124,6 +126,7 @@ class LabOrderController extends Controller
             }
         } else {
             abort_unless($user->can('lab_orders.update'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $labOrder), 403);
         }
 
         $data = $request->validated();
@@ -154,6 +157,7 @@ class LabOrderController extends Controller
             }
         } else {
             abort_unless($user->can('lab_orders.delete'), 403);
+            abort_unless($this->staffScopeService->isAtOwnFacility($user, $labOrder), 403);
         }
 
         $labOrder->delete();
